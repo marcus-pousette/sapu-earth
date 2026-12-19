@@ -369,6 +369,12 @@ footer .foot-apply { margin-top: 10px; }
 /* EOX's credit for the satellite pictures; the map's own line (.sat-credit) links here */
 footer .foot-credit { margin: 14px auto 0; max-width: 560px; font-size: 9.5px; letter-spacing: .5px; line-height: 1.5; font-weight: 400; }
 footer a { color: var(--ink); text-decoration-color: var(--hivis); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+footer .foot-project {
+  display: inline-block; margin-top: 12px; padding: 5px;
+  font: 400 12px/1.5 var(--font-mono);
+  color: color-mix(in srgb, var(--dim) 80%, var(--ink)); text-decoration: underline 1px var(--rule);
+}
+footer .foot-project:is(:hover, :focus-visible) { color: var(--ink); text-decoration-color: var(--hivis); }
 /* with THE MISSIONS in the line (site/app.js, the ways on) a phone would break APPLY AS A CREW in two: each link keeps to
    one line then. While it is hidden the line wraps as it always did. */
 footer .foot-apply:has(#footMissions:not([hidden])) a { white-space: nowrap; }
