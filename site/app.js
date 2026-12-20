@@ -12,6 +12,22 @@
   const cc = (e) => (/^[A-Z]{2}$/.test(e.location?.country || "") ? e.location.country : "??");
   const SHARE_ORIGIN = "https://sapu.earth";
 
+  // Keep the links accessible with no script, and before the map or the lists arrive.
+  const menu = $(".navtoggle");
+  const closeMenu = () => menu.setAttribute("aria-expanded", "false");
+  menu.hidden = false;
+  menu.addEventListener("click", () => menu.setAttribute("aria-expanded", menu.getAttribute("aria-expanded") !== "true"));
+  document.addEventListener("click", (ev) => { if (!menu.contains(ev.target)) closeMenu(); });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+      closeMenu();
+      menu.focus();
+    }
+  });
+  $(".mast").addEventListener("focusout", (ev) => {
+    if (ev.relatedTarget && !ev.currentTarget.contains(ev.relatedTarget)) closeMenu();
+  });
+
   // the visitor's own day, n days from today (n < 0: before), as YYYY-MM-DD
   const dayFromToday = (n) => {
     const d = new Date();
@@ -442,6 +458,29 @@
   };
 
   // ---------- receipt cards ----------
+  // Calendar days on the paper are local to the cleanup, not the visitor's time zone.
+  const dayLabel = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const cardDate = (e) => dateStr(e) === "TBA" ? "TBA" : dayLabel.format(new Date(e.date + "T00:00:00Z"));
+  const regions = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames("en", { type: "region" }) : null;
+  const countryName = (code) => code === "??" ? "" : escapeHTML(regions?.of(code) || code);
+
+  // The crew's proposal and a reported payout are different figures. Only the full post
+  // itemizes all the costs. Keep the same rounding and per-person rules on the preview.
+  const cardPay = (e) => {
+    const own = e.local_money, m = missionOf(e);
+    let label = "CREW PAY", value;
+    if (own && isCur(own.currency) && fin(own.crew)) value = escapeHTML(localMoney(own.currency, own.crew));
+    else if (e.money?.crew_eur != null) value = eur(e.money.crew_eur);
+    else if (m) {
+      label = "CREW BUDGET";
+      const split = splitOf(m.price_local, m.crew_local, m.crew_size);
+      if (split && isCur(m.currency)) value = escapeHTML(crewPayText(m.currency, m.crew_local, split, m.crew_size));
+    }
+    const paid = e.money ? eur(e.money.paid_eur) : e.fromApi ? "PAYMENT PENDING" : eur(e.cost_eur);
+    return (value ? `<div><dt>${label}</dt><dd>${value}</dd></div>` : "") +
+      `<div class="r-total"><dt>PAID</dt><dd>${paid}</dd></div>`;
+  };
+
   const cards = $("#cards");
   cards.innerHTML = "";
   if (!events.length) {
@@ -455,25 +494,32 @@
     card.id = "ev-" + String(e.id);
     card.tabIndex = 0;
     card.setAttribute("role", "button");
-    card.setAttribute("aria-label", "Open cleanup receipt: " + (e.location?.name || e.id));
+    const mission = missionOf(e), spots = spotsE(e), country = countryName(cc(e));
+    const { kg_estimate: kg, sacks } = e.result || {};
+    const outcome = fin(kg) ? `${num(kg)} kg removed`
+      : fin(sacks) ? `${num(sacks)} ${sacks === 1 ? "sack" : "sacks"} removed` : "Cleanup receipt";
+    // A multi-spot preview always compares the same spot. All photos stay in the post.
+    const picture = (kind) => e.media?.[kind]?.[spots.length ? photoSpots(e, kind, spots.length).indexOf(1) : 0];
+    card.setAttribute("aria-label", "Open " + (e.demo ? "sample " : "") + "cleanup receipt: " + (e.location?.name || e.id) + ", " + outcome);
     card.innerHTML = `
-      <div class="stamp${e.demo ? "" : " stamp-ok"}">${e.demo ? "SAMPLE" : "VERIFIED"}</div>
-      ${videosOf(e).length || nowVideoOf(missionOf(e)) ? '<div class="vid-tag">▶ VIDEO</div>' : ""}
-      ${missionOf(e) ? `<div class="mis-tag">MISSION #${missionOf(e).no}</div>` : ""}
-      <div class="r-head">SAPU EARTH<span>CLEANUP RECEIPT</span></div>
-      <div class="ba">${phOr(e.media?.before?.[0], "BEFORE", "b")}${phOr(e.media?.after?.[0], "AFTER", "a")}</div>
+      <div class="receipt-head">
+        <div>
+          <small>${mission ? "MISSION #" + mission.no : "CLEANUP"} &nbsp;/&nbsp; ${cardDate(e)}</small>
+          <h3>${outcome}</h3>
+        </div>
+        <div class="stamp${e.demo ? "" : " stamp-ok"}">${e.demo ? "SAMPLE" : "VERIFIED"}</div>
+      </div>
+      <div class="ba">${phOr(picture("before"), "BEFORE", "b")}${phOr(picture("after"), "AFTER", "a")}</div>
+      ${spots.length ? "" : `<p class="receipt-place">${escapeHTML(e.location?.name || "TBA")}${country ? ", " + country : ""}</p>`}
       <dl class="r-rows">
-        ${spotRows(spotsE(e), cc(e)) || `<div><dt>LOC</dt><dd>${upper(e.location?.name, "TBA")} · ${cc(e)}</dd></div>
-        <div><dt>DATE</dt><dd>${dateStr(e)}</dd></div>`}
-        <div><dt>SACKS</dt><dd>${num(e.result?.sacks)}</dd></div>
-        <div><dt>TRASH</dt><dd>${num(e.result?.kg_estimate)} KG</dd></div>
-        <div><dt>CREW</dt><dd>${num(e.crew?.size)} PPL</dd></div>
+        ${spotRows(spots, cc(e))}
         ${byRow(e)}${thankedRow(e)}
-        ${moneyRows(e)}
+        ${cardPay(e)}
       </dl>
-      <div class="r-note">*** EVERY EURO ACCOUNTED FOR ***</div>
-      <div class="barcode" aria-hidden="true"></div>
-      <div class="r-id">${rid(e)}</div>`;
+      <div class="receipt-base">
+        <div class="r-id"><div class="barcode" aria-hidden="true"></div>${rid(e)}</div>
+        <span class="open-receipt">OPEN RECEIPT →</span>
+      </div>`;
     card.addEventListener("click", () => openPost(e));
     card.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openPost(e); } });
     cards.appendChild(card);
@@ -631,7 +677,7 @@
   // history ({ post: 1 }, at the post's #ev- or #m- address), and ✕, the backdrop and Escape go back over that step too
   // (leavePost). A post opened by the link the page came with (#m-2 from /m/2, a shared #ev-) takes no step, so Back
   // there still goes back to the app the link came from. A post drawn again (another size) or opened from a chooser
-  // keeps the step there is. The page under the step loses its # first (#main from SEE THE RECEIPTS), and the browser
+  // keeps the step there is. The page under the step loses its # first (#receipts from SEE THE RECEIPTS), and the browser
   // restores no scroll when it goes back there (scrollRestoration manual): going back to it scrolled the page away from
   // the card the post opened from, to the # in Chrome and to where that page last stood in WebKit (iPhones), and dropped
   // the focus. Once the step back is over the page gets auto back (a timer: WebKit decides on the scroll right after the
@@ -1018,6 +1064,8 @@
   };
 
   const mcards = $("#mcards");
+  const heading = missions.every(funded) ? "Funded mission" : missions.some(funded) ? "Mission" : "Open mission";
+  $("#missionsTitle").textContent = heading + (missions.length === 1 ? "" : "s");
   missions.forEach((m) => {
     const card = document.createElement("article");
     card.className = "card mcard" + (funded(m) ? " mcard-funded" : "");
@@ -1025,29 +1073,34 @@
     card.tabIndex = 0;
     card.setAttribute("role", "button");
     card.setAttribute("aria-label", "Open mission #" + m.no + ": " + (m.place_name || ""));
+    const amount = funded(m) ? `${eur(m.funded_eur)} funded` : `Asking ${escapeHTML(localMoney(m.currency, m.price_local))}`;
+    const dates = spotsM(m).map(cardDate).join(", ") || cardDate(m);
+    const crew = [escapeHTML(m.partner?.name), countryName(mcc(m))].filter(Boolean).join(" · ");
     card.innerHTML = `
-      ${mStamp(m, "")}
-      ${nowVideoOf(m) ? '<div class="vid-tag">▶ VIDEO</div>' : ""}
-      <div class="r-head m-head">MISSION #${m.no}<span>SAPU EARTH · NEXT UP</span></div>
-      <div class="ba ba-now">${phOr(nowOf(m)[0], "NOW", "n")}</div>
-      <dl class="r-rows">${mRows(m, false)}</dl>
-      ${m.task ? `<p class="m-task">${escapeHTML(m.task)}</p>` : ""}
-      ${mNote(m)}
-      <div class="barcode" aria-hidden="true"></div>
-      <div class="r-id">${m.demo ? "SAMPLE MISSION" : "SAPU.EARTH/M/" + m.no}</div>`;
+      <div class="ba ba-now">${phOr(nowOf(m)[0], "BEFORE", "n")}</div>
+      <div class="mission-copy">
+        <div class="mission-kicker">
+          <b>${m.demo ? "SAMPLE" : funded(m) ? "FUNDED" : "OPEN"}</b> MISSION #${m.no}
+          ${nowVideoOf(m) ? '<div class="vid-tag">▶ VIDEO</div>' : ""}
+        </div>
+        <h3>${escapeHTML(m.place_name || "TBA")}</h3>
+        ${crew ? `<p class="mission-crew">${crew}</p>` : ""}
+        ${m.task ? `<p class="m-task">${escapeHTML(m.task)}</p>` : ""}
+        <p class="mission-facts">${fin(m.crew_size) ? num(m.crew_size) + (m.crew_size === 1 ? " crew member" : " crew members") + " · " : ""}${amount}</p>
+        <p class="mission-status">${funded(m) ? "Scheduled" : "Proposed"} for ${dates}. ${funded(m) ? "Awaiting a receipt." : "Awaiting funding."}</p>
+        <span class="view-mission">VIEW MISSION →</span>
+      </div>`;
     card.addEventListener("click", () => openMission(m));
     card.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openMission(m); } });
     mcards.appendChild(card);
   });
   $("#nextup").hidden = !missions.length;
+  if (missions.length) $("#navMissions").href = "#nextup";
 
   // ---------- the ways on: ALL MISSIONS and THE MISSIONS ----------
-  // SEE THE CREWS is not here: it stands next to SEE THE RECEIPTS in index.html (.cues) from the start, also next to the
-  // samples and when the data failed to load (Marcus decided on 2026-11-11). /crews always answers honestly, with its
-  // own empty state while no crew is listed, and counting the crews first would add a Function request to every visit.
-  // The links to /missions still wait for real data, each until its page lists something real: ALL MISSIONS in NEXT UP's
-  // head while its cards are real (/api/missions sends only active crews' open and funded missions), THE MISSIONS in the
-  // footer once /missions (missionList) lists something, those missions or a cleaned one (a receipt that closed a mission).
+  // Crews and Missions are always in the header. Missions jumps to the cards when
+  // available and otherwise links to the directory. Show All missions for live cards
+  // and the footer link when the directory has active or completed missions.
   const realMission = missions.some((m) => !m.demo);
   $("#nextupAll").hidden = !realMission;
   $("#footMissions").hidden = !(realMission || events.some((e) => e.fromApi && missionOf(e)));
@@ -1165,6 +1218,7 @@
 
   // ---------- globe ----------
   const el = $("#globe");
+  const hero = el.closest(".hero");
   if (typeof Globe !== "function") { console.error("globe.gl failed to load"); return; }
 
   // The receipts' points, { of: the receipt, location: { name, lat, lng } }: one for each receipt, at its location, or for
@@ -1624,7 +1678,10 @@
       .htmlElement((g) => (g.rs ? cleanPin(g) : missionPin(g)));
   }
   // globe.gl calls this on every camera move, inside its frame (satFrame is the satellite map, below)
-  globe.onZoom((pov) => { relayout(pov.altitude); tidySoon(); satFrame(pov); });
+  // Update marker height before grouping. An instant jump can otherwise put the
+  // new camera below the old labels, giving kmPerPx a negative scale. Tidy after
+  // globe.gl has moved the labels back in front of the camera.
+  globe.onZoom((pov) => { satFrame(pov); relayout(pov.altitude); requestAnimationFrame(tidySoon); });
   // The legend says what the markers on the globe are, the kinds that are there and no others
   $("#lgCleaned").hidden = !geo.length;
   $("#lgFunded").hidden = !mgeo.some(funded);
@@ -1742,7 +1799,8 @@
     return { lat: Math.asin(s[2] / len) / r, lng: Math.atan2(s[1], s[0]) / r };
   };
   const home = busiest();
-  globe.pointOfView({ ...home, altitude: innerWidth < 600 ? 2.6 : 2.1 }, 0);
+  // The initial canvas is close to square. Leave a small margin around the ink outline.
+  globe.pointOfView({ ...home, altitude: 1.53 }, 0);
   const controls = globe.controls();
   controls.autoRotate = false;
   controls.minDistance = 130;   // how deep a pinch may zoom: setMin (satellite map, below) takes it down to SAT_MPX
@@ -1969,7 +2027,7 @@
     hold = pinch = null;
     if (flying()) return;                              // a double tap's flight (globe.gl's own) runs to its end
     zoomGoal = null;
-    if (fingers.size === 1) holdAt(ev.pointerId, ev.clientX, ev.clientY, uiOff);
+    if (fingers.size === 1) holdAt(ev.pointerId, ev.clientX, ev.clientY, uiOff || hero.classList.contains("expanded"));
     else if (fingers.size === 2) pinchAt();
   });
   el.addEventListener("pointermove", (ev) => {
@@ -2178,6 +2236,7 @@
   globe.scene().onBeforeRender = () => { if (!satEl.hidden && camKey() !== satCam) satFrame(globe.pointOfView()); };
   function satDraw(pov) {
     const a = pov.altitude, cam = globe.camera();
+    hero.classList.toggle("closeup", a < 1.46);
     // A dot grows with the zoom only until it is DOT_PX on screen, its size on the map, and keeps that size from
     // there on, so it never looms large before the map and never changes size at the switch. As the map comes
     // in (m), dots and tags come down to the ground (low), so they stay on their spot over the map.
@@ -2414,15 +2473,12 @@
     satErr.hidden = true;
   }
 
-  // Zoomed in to the satellite map, the page's own boxes step aside so the map has the screen: the crew link,
-  // SAMPLE DATA, the hint line, the legend, the stats, SEE THE RECEIPTS and SEE THE CREWS (the logo, the zoom buttons
-  // and BACK TO THE GLOBE stay). They fade (map-on), then leave the layout (map-gone), so BACK TO THE GLOBE drops to the
-  // bottom; they come back only zoomed far out again, above UI_BACK_AT, so a small zoom out leaves them away.
+  // The expanded globe's hint and legend fade out for satellite imagery. The zoom and
+  // expand/close controls stay available in both sizes, including during the flight.
   // While they are away, one finger moves the globe and the map every way: a vertical swipe on the first screen
   // no longer scrolls the page or pulls it to refresh (the canvas here, the rest of the hero by .hero.map-on in
   // styles.css). It used to wait for the whole map, so a swipe on a map half in moved the page instead.
   const UI_BACK_AT = 1.2;
-  const hero = el.closest(".hero");
   let uiOff = false, uiGone = false, uiTimer = 0;
   function setUi(off) {
     if (off === uiOff) return;
@@ -2502,7 +2558,7 @@
   function seeSpot(lat, lng) {
     lastFocus = null;
     leavePost(() => {
-      if (scrollY > 0) scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
+      expandMap(true);
       flyTo(r3(lat), r3(lng), (12 / SAT_MPX) * satMin(), () => {
         if (document.activeElement === document.body && !satBar.hidden) $("#satBack").focus();
       });
@@ -2525,11 +2581,31 @@
   // satellite map and its deepest zoom.
   const size = () => {
     globe.width(el.clientWidth).height(el.clientHeight);
-    relayout(globe.pointOfView().altitude);
-    tidySoon();
     setMin();
     satFrame(globe.pointOfView());
+    relayout(globe.pointOfView().altitude);
+    requestAnimationFrame(tidySoon);
   };
+  // Keep the canvas, markers, gestures and camera in place. Only the viewport changes.
+  // The post layer stays above this one so Back still closes the post first.
+  const expand = $("#expandGlobe");
+  function expandMap(on) {
+    if (hero.classList.contains("expanded") === on) return;
+    hero.classList.toggle("expanded", on);
+    document.body.classList.toggle("exploring", on);
+    expand.setAttribute("aria-expanded", String(on));
+    expand.title = on ? "Close expanded globe" : "Expand globe";
+    expand.setAttribute("aria-label", expand.title);
+    document.querySelectorAll(".mast, .intro, #stats, main, .crew-band, footer").forEach((part) => { part.inert = on; });
+    size(); // a flight from a post needs the new metres per pixel immediately
+    expand.focus({ preventScroll: true });
+  }
+  expand.hidden = false;
+  expand.addEventListener("click", () => expandMap(!hero.classList.contains("expanded")));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && overlay.hidden) expandMap(false);
+  });
+  $(".sat-credit a").addEventListener("click", () => expandMap(false));
   size();
   new ResizeObserver(size).observe(el);
 })();

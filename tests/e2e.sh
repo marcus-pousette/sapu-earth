@@ -2732,52 +2732,58 @@ PY
   && ok "HEAD on /crews, /missions (filtered too), /p/<slug>, /m/<no> and /r/<id>: the status and headers of GET (200, or 404 for a page that is not there), and no body" \
   || bad "HEAD on the page Functions" "$HX $HB"
 
-# The way in: the homepage footer and crew box, and the crew page's YOUR PUBLIC PAGE.
+# Find the crew application, a returning crew's instructions and the public links even before any data loads.
 HPX=$(curl -s $B/)
-HCB=$(echo "$HPX" | sed -n '/<div class="crew-cta">/,/<\/div>/p')
-L1=$(echo "$HCB" | grep -nF 'APPLY AS A CREW →</a>' | cut -d: -f1); L2=$(echo "$HCB" | grep -nF 'crew-list' | cut -d: -f1); L3=$(echo "$HCB" | grep -nF 'already a crew with us' | cut -d: -f1)
-echo "$HPX" | grep -qF '<p class="foot-apply"><a href="/crews">THE CREWS</a><span id="footMissions" hidden> · <a href="/missions">THE MISSIONS</a></span> · <a href="/stories/">STORIES</a> · <a href="/apply/">APPLY AS A CREW</a> · <a href="/impressum/">IMPRESSUM</a> · <a href="/impressum/#privacy">PRIVACY</a></p>' \
-  && [ -n "$L1" ] && [ -n "$L2" ] && [ -n "$L3" ] && [ "$((L1 + 1))" = "$L2" ] && [ "$((L2 + 1))" = "$L3" ] \
-  && echo "$HCB" | grep -qF '<p class="crew-back crew-list">// crews we work with show up at <a href="/crews">sapu.earth/crews</a>, with their missions and receipts.</p>' \
-  && ok "the homepage links /crews: THE CREWS first in the footer's link line (THE MISSIONS after it, hidden until /missions lists something), and the crew box line after APPLY AS A CREW and before the line for crews already with us" \
-  || bad "homepage links to /crews" "$HCB"
-# The code is public on GitHub: the footer's first line links it, after 100% TRANSPARENT (no-break spaces inside both).
-echo "$HPX" | grep -qF '<p>SAPU = BROOM (INDONESIAN) · 100%&nbsp;TRANSPARENT · <a href="https://github.com/marcus-pousette/sapu-earth" rel="noopener">OPEN&nbsp;SOURCE</a></p>' \
-  && ok "the homepage footer links the public code: OPEN SOURCE after 100% TRANSPARENT, to github.com/marcus-pousette/sapu-earth" \
-  || bad "homepage footer: the OPEN SOURCE link" "$(echo "$HPX" | grep -F 'TRANSPARENT')"
-# The ways on (site/app.js, the ways on; docs/upload-flow.md, Homepage): SEE THE RECEIPTS and SEE THE CREWS stand in one
-# row (.cues) in the homepage's markup, the last of the first screen's bottom boxes, so the pair shows from the start in
-# every state, next to the samples too, without JavaScript and when the data failed to load (Marcus decided on
-# 2026-11-11). site/app.js names none of the pair's classes, so it neither builds nor hides it, and in site/styles.css
-# only the satellite map's rules hide it. NEXT UP's head has ALL MISSIONS, hidden until its cards are real; a
+HCB=$(echo "$HPX" | sed -n '/<section class="crew-band"/,/<\/section>/p')
+HFOOT=$(echo "$HPX" | sed -n '/<footer /,/<\/footer>/p')
+echo "$HCB" | grep -qF 'href="/apply/">Apply as a crew ' \
+  && echo "$HFOOT" | grep -qF '<a href="#receipts">Receipts</a>' \
+  && echo "$HFOOT" | grep -qF '<a id="footMissions" href="/missions" hidden>Missions</a>' \
+  && echo "$HFOOT" | grep -qF '<a href="/crews">Crews</a>' \
+  && echo "$HFOOT" | grep -qF '<a href="/stories/">Reports ↗</a>' \
+  && echo "$HFOOT" | sed -n '/<details class="crew-help">/,/<\/details>/p' | grep -qF '<a href="/crews">our crews</a> and their missions and receipts.' \
+  && ok "homepage crew application, footer navigation and returning crew help, with Missions hidden until there are missions" \
+  || bad "homepage crew and footer links" "$HCB $HFOOT"
+echo "$HFOOT" | grep -qF 'Sapu means broom in Indonesian.' \
+  && echo "$HFOOT" | grep -qF '<a href="https://github.com/marcus-pousette/sapu-earth" rel="noopener">Open source ↗</a>' \
+  && echo "$HFOOT" | grep -qF 'href="https://goodrush.org/" rel="noopener">A Goodrush project</a>' \
+  && ok "the homepage footer names the project, links to Goodrush and offers its public code on GitHub" \
+  || bad "homepage footer credits" "$HFOOT"
+# Static routes to receipts and crews must still work while the API loads. The homepage puts completed receipts first,
+# pending missions second. Only missions with actual data enable the extra links in the section and footer. A
 # real mission post and a cleaned mission's receipt post end with their line to /missions. COPY LINK in a receipt post has
 # its own class: the first .post-link of a post with a point is SEE THE SPOT ON SATELLITE, so its handler used to land there.
-WJS=$(curl -s $B/site/app.js); WCS=$(curl -s $B/site/styles.css)
+WJS=$(curl -s $B/site/app.js)
+WCS=$(for sheet in styles home home-cards home-end; do
+  curl -fsS "$B/site/$sheet.css" || exit 1
+  echo
+done) || bad "a homepage stylesheet failed to load" ""
 printf '%s' "$HPX" > "$T/home.html"; printf '%s' "$WJS" > "$T/home.js"; printf '%s' "$WCS" > "$T/home.css"
 WAYP=$(python3 - "$T/home.html" "$T/home.js" "$T/home.css" <<'PY'
 import re, sys
 html, js, css = (open(p, encoding="utf-8").read() for p in sys.argv[1:4])
 bad = []
-pair = """    <div class="cues">
-      <a class="scroll-cue" href="#main">SEE THE <span class="cue-2">RECEIPTS&nbsp;↓</span></a>
-      <a class="scroll-cue cue-crews" id="crewsCue" href="/crews">SEE THE <span class="cue-2">CREWS&nbsp;→</span></a>
-    </div>
-  </div>
-"""
-st, pr, zc = html.find('<div class="stats" id="stats" hidden>'), html.find(pair), html.find('<div class="zoomctl">')
-if html.count(pair) != 1 or html.count('class="scroll-cue') != 2 or html.count('class="cues"') != 1 or not (0 <= st < pr < zc):
-    bad.append("first screen markup")
-# site/app.js names none of the pair's classes and ids (nor the old rule's names) outside its comments, in any selector
-# or string, so it neither builds nor hides the pair again
-code = re.sub(r"(?m)^\s*//.*$", "", re.sub(r"(?ms)^\s*/\*.*?\*/", "", js))
-if re.search(r"(?<![\w-])(cues|scroll-cue|cue-crews|crewsCue|cue-2|sampleShown|crewListed)(?![\w-])", code):
-    bad.append("site/app.js still touches the first screen's pair")
-head = """    <div class="sec-head">
-      <h2><mark>NEXT UP</mark></h2>
-      <a class="all-link" id="nextupAll" href="/missions" hidden>ALL MISSIONS →</a>
-    </div>"""
-if html.count(head) != 1 or html.count("<h2><mark>NEXT UP</mark></h2>") != 1:
-    bad.append("NEXT UP head")
+mast = html[html.find('<header class="wrap mast">'):html.find("</header>")]
+intro = html[html.find('<div class="intro">'):html.find('<div class="globe-slot">')]
+for link in ['<a href="#receipts">Receipts</a>', '<a href="/missions" id="navMissions">Missions</a>', '<a href="#reports">Reports</a>',
+             '<a href="/crews" id="crewsCue">Crews ', '<a class="action apply" href="/apply/">Apply as a crew ']:
+    if mast.count(link) != 1:
+        bad.append("missing navigation: " + link)
+for token in ['menu.hidden = false;', 'menu.addEventListener("click",', 'menu.setAttribute("aria-expanded",', 'menu.focus();',
+              'if (missions.length) $("#navMissions").href = "#nextup";']:
+    if token not in js:
+        bad.append("homepage navigation: " + token)
+if 'aria-expanded="false" aria-controls="links" hidden' not in mast or '<nav class="links" aria-label="Main" id="links">' not in mast:
+    bad.append("the mobile menu does not identify its navigation")
+if '<a href="#receipts" class="action primary">See the receipts ' not in intro or html.count('id="receipts"') != 1:
+    bad.append("the primary action must reach the receipts directly")
+order = [html.find(text) for text in ['<main class="wrap" id="main">', '<section class="receipts" id="receipts">',
+                                    '<div class="cards" id="cards">', '<section class="nextup" id="nextup" hidden>',
+                                    '<h2><mark id="missionsTitle">Missions</mark></h2>',
+                                    '<a class="textlink" id="nextupAll" href="/missions" hidden>All missions ↗</a>',
+                                    '<div class="cards" id="mcards">', '<section class="reports" id="reports">']]
+if min(order) < 0 or order != sorted(order):
+    bad.append("expected receipt cards, pending missions and reports in order")
 ways = """  const realMission = missions.some((m) => !m.demo);
   $("#nextupAll").hidden = !realMission;
   $("#footMissions").hidden = !(realMission || events.some((e) => e.fromApi && missionOf(e)));
@@ -2795,27 +2801,19 @@ posts = ["""<div class="post-actions"><button class="post-link post-copy">COPY L
 for i, s in enumerate(posts):
     if js.count(s) != 1:
         bad.append(("receipt", "mission")[i] + " post line")
-for s in [".cues { display: flex; justify-content: center; align-items: stretch; gap: 14px; max-width: 100%; }",
-          ".cues .scroll-cue:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }",
-          ".cue-crews { color: var(--ink); background: var(--paper); transform: rotate(1deg); }",
-          "@media (max-width: 479px) {\n  .cues .scroll-cue { line-height: 1.15; padding: 9px 16px 8px; }\n  .cues .cue-2 { display: block; }\n}",
-          "@media (max-width: 479px) and (max-height: 600px) {\n  .hero-bottom { gap: 8px; }\n}",
-          "footer .foot-apply:has(#footMissions:not([hidden])) a { white-space: nowrap; }", ".all-link[hidden] { display: none; }"]:
-    if s not in css:
-        bad.append(s)
-# only the satellite map's rules hide the pair (it steps aside there with the other boxes): no other rule naming it
-# takes it away, so it shows in every other state
-hides = sorted(" ".join(s.split()) + " { " + " ".join(b.split()) + " }" for s, b in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"(?s)/\*.*?\*/", "", css))
-               if re.search(r"(?<![\w-])(\.cues|\.scroll-cue|\.cue-crews|\.cue-2|#crewsCue)(?![\w-])", s)
-               and re.search(r"display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(\.0+)?\s*(;|!|$)", b))
-map_only = [".hero.map-gone .cues { display: none; }", ".hero.map-gone :is(.tap-hint, .legend, .stats, .scroll-cue) { display: none; }",
-            ".hero.map-on :is(.crew-link, .tag-demo, .pitch, .tap-hint, .legend, .stats, .scroll-cue) { opacity: 0; pointer-events: none; }"]
-if hides != map_only:
-    bad.append("styles.css: " + " | ".join(["hides the pair: " + h for h in hides if h not in map_only] + ["missing: " + h for h in map_only if h not in hides]))
+# Cards still open their detailed receipt/mission, including keyboard activation.
+for name, fn in [("cards", "openPost(e)"), ("mcards", "openMission(m)")]:
+    start = js.find('  const ' + name + ' = $("#' + name + '");')
+    card = js[start:js.find(name + '.appendChild(card);', start)]
+    for token in ['card.tabIndex = 0;', 'card.setAttribute("role", "button")',
+                  'card.addEventListener("click", () => ' + fn + ')',
+                  'if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); ' + fn + '; }']:
+        if token not in card:
+            bad.append(name + ": " + token)
 print("ok" if not bad else "wrong: " + "; ".join(bad))
 PY
 )
-[ "$WAYP" = ok ] && ok "the ways on: SEE THE RECEIPTS and SEE THE CREWS in one row (.cues) in the homepage's markup, last of the first screen's bottom boxes, so the pair shows in every state, the samples too, also without JavaScript (site/app.js names none of its classes, so it neither builds nor hides it, and in styles.css only the satellite map's rules hide it); on a phone each on two lines, the boxes 8 px apart on a phone 600 px tall or less (at 320x568 the tap hint keeps clear of the - button); NEXT UP's head has ALL MISSIONS (hidden); a real mission post ends with ALL MISSIONS and a cleaned mission's receipt post with ALL CLEANED MISSIONS; COPY LINK in a receipt post has its own handler (.post-copy)" \
+[ "$WAYP" = ok ] && ok "the ways on: static links to crews and receipts, completed receipts before missions, each opening its full post by click or keyboard, with working COPY LINK and links to the mission lists" \
   || bad "the ways on (markup, site/app.js, styles.css)" "$WAYP"
 # The rule in node: the block of site/app.js runs with a small fake page for each kind of data the homepage can have. It
 # only sets ALL MISSIONS and THE MISSIONS (any other element, the first screen's pair included, throws): ALL MISSIONS only
@@ -2856,13 +2854,9 @@ for (const [n, ev, ms, w] of want) {
 }
 console.log(bad.length ? "wrong: " + bad.join("; ") : "ok " + want.length);
 ' "$T/home.js" 2>&1)
-check "the ways on in node: only ALL MISSIONS and THE MISSIONS change, never the first screen's pair; samples only, a real mission next to sample receipts, a receipt of an active crew, one that closed a mission, only a crew no longer active, no receipts with a real mission, our own crew's receipt" "$WAYS" "ok 7"
-# The nine fixes of 2026-11-16 (Marcus said 'Yes, build all 9'). The first screen: no sample receipts any more
-# (data/events/index.json lists none, the files stay for a local look), so SAMPLE DATA stays hidden by itself; the stats
-# row is hidden in the markup and shows once a receipt counts (or ? when the load failed), with "cleanup" for one, and
-# the tap hint stands on a strip of paper, so the globe's outline never runs through its words (2026-11-17); the
-# line that says what Sapu Earth does is the page's h1, in SAMPLE DATA's corner, which SAMPLE DATA takes back if samples
-# ever show; SEE THE RECEIPTS goes to the top of <main>, so it no longer skips NEXT UP.
+check "the ways on in node: the two data-dependent mission links; samples only, a real mission next to sample receipts, a receipt of an active crew, one that closed a mission, only a crew no longer active, no receipts with a real mission, our own crew's receipt" "$WAYS" "ok 7"
+# The homepage's new layout keeps the original map controls. Check the real DOM hierarchy and every linked stylesheet
+# in cascade order, both in the homepage and after opening the expanded explorer and satellite map.
 curl -s $B/data/events/index.json > "$T/evidx.json"
 NINE=$(python3 - "$T/home.html" "$T/home.js" "$T/home.css" "$T/evidx.json" <<'PY2'
 import json, re, sys, glob
@@ -2877,7 +2871,7 @@ def opener(text, tag, cls, eid=None, extra=()):  # how many <tag ...> openers ha
         if set(a.get("class", "").split()) == set(cls.split()) and (eid is None or a.get("id") == eid) and all(x in a for x in extra):
             n += 1
     return n
-if opener(html, "div", "stats", "stats", ("hidden",)) != 1:
+if opener(html, "div", "numbers", "stats", ("hidden",)) != 1:
     bad.append("the stats row is not hidden in the markup")
 # styles.css as rules, each with the @media around it, so a rule counts wherever it stands: the hint stands on its paper
 # (.tap-hint, the one rule outside a @media), no rule that reaches it (it, .hero-bottom or a child of that) lets it take
@@ -3071,7 +3065,7 @@ def on_screen(m):  # may a rule inside these at-rules apply on a screen?
             if not any(may(q) for q in parts(a[6:].strip())):
                 return False
     return True
-INITIAL = {"pointer-events": "auto", "visibility": "visible", "opacity": "1", "display": "inline", "user-select": "auto", "-webkit-user-select": "auto",
+INITIAL = {"width": "auto", "height": "auto", "touch-action": "auto", "pointer-events": "auto", "visibility": "visible", "opacity": "1", "display": "inline", "user-select": "auto", "-webkit-user-select": "auto",
            "position": "static", "overflow": "visible", "overflow-x": "visible", "overflow-y": "visible", "clip-path": "none", "contain": "none",
            "content-visibility": "visible", "border": "(none)", "max-width": "none", "transform": "none", "scale": "none", "rotate": "none",
            "translate": "none", "zoom": "normal", "clip": "auto"}
@@ -3132,37 +3126,64 @@ def possible(chain, prop):  # every value prop may end with on the chain's last 
         if not s and (best is None or k > best[0]):
             out = out | val(v)
     return out
-HERO = [("html", set(), "", {"lang"}), ("body", set(), "", set()), ("header", {"hero"}, "", {"class"})]
-HINT = HERO + [("div", {"hero-bottom"}, "", {"class"}), ("p", {"tap-hint"}, "tapHint", {"class", "id"})]
-PITCH = HERO + [("div", {"hero-top"}, "", {"class"}), ("h1", {"pitch"}, "", {"class"})]
-DEMO = PITCH[:-1] + [("div", {"tag-demo"}, "demoPill", {"class", "id"})]
-hb = html[html.find('<div class="hero-bottom">'):html.find('<div class="zoomctl">')]
-if html.count('<header class="hero">') != 1 or html.count("<body>") != 1 or not (html.find('<header class="hero">') < html.find('<div class="hero-top">') < html.find('<div class="hero-bottom">')) \
-        or opener(hb, "p", "tap-hint", "tapHint") != 1 or opener(html, "div", "tag-demo", "demoPill", ("hidden",)) != 1:
-    bad.append("index.html: the hero is not as this check reads it (header.hero, .hero-top with the pitch and SAMPLE DATA, .hero-bottom with the hint)")
-# the boxes over the globe as index.html has them: only the boxes take taps, so a dot seen in a gap between them is
-# there to tap (site/app.js, hidden): the satellite bar (wider than BACK TO THE GLOBE, with the credit's words on the
-# map), the stats row (each stat a box of its own, none on the map) and + and - (each reaching 4 px past its edge,
-# which meets the other's about the middle of the gap between them); and no style attribute there, which this check
-# does not read
-zc = html[html.find('<div class="zoomctl">'):html.find("</header>")]
-idAt = lambda t, i: (lambda m: m.start() if m else -1)(re.search(r"""\bid\s*=\s*["']?%s["'\s>]""" % i, t))  # where an element with this id stands
-if opener(hb, "div", "sat", "satBar", ("hidden",)) != 1 or opener(hb, "button", "sat-btn", "satBack") != 1 or opener(hb, "p", "sat-note sat-err", "satErr") != 1 \
-        or hb.count('<p class="sat-credit">satellite <a href="#credits">') != 1 or opener(hb, "div", "stat") != 3 or opener(zc, "button", "", "zin") != 1 or opener(zc, "button", "", "zout") != 1 \
-        or not (0 <= idAt(hb, "satBar") < idAt(hb, "tapHint") < idAt(hb, "stats")):
-    bad.append("index.html: the satellite bar, the stats or + and - are not as this check reads them")
-if re.search(r"<[^>]*\sstyle\s*=", html[html.find('<header class="hero">'):html.find("</header>")], re.I):
-    bad.append("index.html: a style attribute in the hero, which this check does not read")
-# nor any style but styles.css: no <style> element, and no stylesheet but site/fonts.css (its fonts only) and site/styles.css
-# (the build adds ?v= to both)
+# Record the real ancestors for the cascade tests, including any wrappers added around the map and its controls.
+from html.parser import HTMLParser
+class Document(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.stack, self.paths = [], []
+    def handle_starttag(self, name, attrs):
+        a = dict(attrs)
+        path = self.stack + [(name, set(a.get("class", "").split()), a.get("id", ""), set(a))]
+        self.paths.append(path)
+        if name not in ("area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"):
+            self.stack = path
+    def handle_endtag(self, name):
+        if self.stack and self.stack[-1][0] == name:
+            self.stack = self.stack[:-1]
+doc = Document()
+doc.feed(html)
+def element(sel):
+    paths = [path for path in doc.paths if reach(sel, path, True)]
+    if len(paths) != 1:
+        sys.exit("expected one " + sel + ", found " + str(len(paths)))
+    return paths[0]
+def visible(path):
+    tag, classes, eid, attrs = path[-1]
+    return path[:-1] + [(tag, classes, eid, attrs - {"hidden"})]
+HERO = element(".globe-slot > section.hero#explore")
+PITCH = element(".intro > h1")
+DEMO = visible(element(".intro > #demoPill[hidden]"))
+STATS = element("#home > .numbers#stats[hidden]")
+if re.findall(r'data-stat="([^"]+)"', html) != ["kg", "events", "paid"] or 'data-stat="events">0</strong><span>cleanups</span>' not in html:
+    bad.append("the three cleanup totals, with the label changed when there is one cleanup")
+if any("style" in path[-1][3] for path in doc.paths):
+    bad.append("an inline style that the cascade check does not read")
 sheets = re.findall(r"""<link\b[^>]*\brel\s*=\s*["']?stylesheet\b[^>]*>""", html, re.I)
 fonts = open("site/fonts.css", encoding="utf-8").read()
-if re.search(r"<style\b", html, re.I) or [re.search(r"""\bhref\s*=\s*["']?([^"'\s>?]+)""", x).group(1) for x in sheets] != ["site/fonts.css", "site/styles.css"] \
+expected = ["site/fonts.css", "site/styles.css", "site/home.css", "site/home-cards.css", "site/home-end.css"]
+if re.search(r"<style\b", html, re.I) or [re.search(r"""\bhref\s*=\s*["']?([^"'\s>?]+)""", x).group(1) for x in sheets] != expected \
         or rules(fonts) != [] or re.search(r"@import\b", re.sub(r"(?s)/\*.*?\*/", "", css + fonts), re.I):
-    bad.append("index.html: a style that this check does not read (a <style> element, another stylesheet, an @import, or more than fonts in site/fonts.css)")
-MAP = HERO[:2] + [("header", {"hero", "map-on"}, "", {"class"})]
-DEEP = HERO[:2] + [("header", {"hero", "map-on", "map-gone"}, "", {"class"})]
-HB = ("div", {"hero-bottom"}, "", {"class"})
+    bad.append("index.html: unexpected stylesheet order, inline styles, imports or more than fonts in site/fonts.css")
+def state(*classes):
+    tag, cls, eid, attrs = HERO[-1]
+    path = HERO[:-1] + [(tag, cls | set(classes), eid, attrs)]
+    if "expanded" in classes:
+        tag, cls, eid, attrs = path[1]
+        path[1] = (tag, cls | {"exploring"}, eid, attrs)
+    return path
+EXPANDED = state("expanded")
+SATELLITE = [state("closeup", "map-on", *extra) for extra in [(), ("expanded",), ("map-gone",), ("expanded", "map-gone")]]
+EXPLORERS = [HERO, EXPANDED, state("closeup"), state("expanded", "closeup")] + SATELLITE
+HINT = EXPANDED + [element(".hero > .hero-bottom")[-1], element(".hero-bottom > p.tap-hint#tapHint")[-1]]
+HB = HINT[-2]
+if element("#globe")[:-1] != HERO or element("#expandGlobe[hidden]")[:-1] != HERO \
+        or element("#satBar[hidden]")[:-1] != HERO + [HB] or element("#legend[hidden]")[:-1] != HERO + [HB] \
+        or element(".zoomctl")[:-1] != HERO or any(element("button#" + x)[:-1] != element(".zoomctl") for x in ("zin", "zout")):
+    bad.append("unexpected globe, legend, satellite bar or zoom controls")
+if any(element(q)[:-1] != element("#satBar") for q in ["button.sat-btn#satBack", "p.sat-note.sat-err#satErr", "p.sat-credit"]) \
+        or html.count('<p class="sat-credit">satellite <a href="#credits">') != 1:
+    bad.append("unexpected satellite bar children or credit")
 try:
     for m, s, d in R:
         if not on_screen(m):  # a printed page takes no taps; a keyframe is no selector
@@ -3189,37 +3210,52 @@ try:
     for name, chain in (("the pitch", PITCH), ("SAMPLE DATA", DEMO)):
         want(chain, "pointer-events", {"auto"}, "styles.css: " + name + " lets taps through to the globe")
         want(chain, "visibility", {"visible"}, "styles.css: " + name + " is not seen, and taps go through it")
-    want(HERO + [HB, ("div", {"stats"}, "stats", {"class", "id", "hidden"})], "display", {"none"}, "the hidden stats row shows")
+    want(STATS, "display", {"none"}, "the hidden stats row shows")
+    if "none" in possible(visible(STATS), "display"):
+        bad.append("the stats row stays hidden after the data arrives")
     for cls in ({"wheel-hint"}, {"wheel-hint", "on"}):  # the wheel hint, unseen, keeps its words out of a long press's selection (iOS)
         for prop in ("user-select", "-webkit-user-select"):
             want(HERO + [("div", cls, "", {"class", "aria-hidden"})], prop, {"none"}, "styles.css: the unseen wheel hint's words can be selected")
-    for hero in (MAP, DEEP):
+    want(HERO, "position", {"absolute"}, "the map should fit its slot before it is expanded")
+    want(EXPANDED, "position", {"fixed"}, "the expanded map must not be limited by its slot")
+    want(HERO + [element("#globe")[-1]], "touch-action", {"pan-y"}, "vertical swipes scroll the page on the homepage")
+    want(EXPANDED + [element("#globe")[-1]], "touch-action", {"none"}, "vertical swipes must rotate the expanded globe")
+    want(HERO + [HB, HINT[-1]], "display", {"none"}, "the expanded gesture guide covers the compact globe")
+    want(element(".hero > .spin"), "pointer-events", {"none"}, "the drag hint intercepts map gestures")
+    for hero in SATELLITE:
+        for tip in (HINT[-1], visible(element("#legend"))[-1]):
+            want(hero + [HB, tip], "pointer-events", {"none"}, "a fading map label intercepts gestures")
+            if "map-gone" in hero[-1][1]:
+                want(hero + [HB, tip], "display", {"none"}, "a map label stays in the layout over satellite imagery")
+        want(hero, "touch-action", {"none"}, "a swipe on the satellite map scrolls the page")
         SAT = hero + [HB, ("div", {"sat"}, "satBar", {"class", "id"})]
         want(SAT, "pointer-events", {"none"}, "the satellite bar's see-through parts take taps")
         want(SAT + [("button", {"sat-btn"}, "satBack", {"type", "class", "id"})], "pointer-events", {"auto"}, "BACK TO THE GLOBE lets taps through")
         want(SAT + [("p", {"sat-note", "sat-err"}, "satErr", {"class", "id"})], "pointer-events", {"auto"}, "the satellite map's note lets taps through")
         want(SAT + [("p", {"sat-credit"}, "", {"class"})], "pointer-events", {"none"}, "the credit's words take taps")
         want(SAT + [("p", {"sat-credit"}, "", {"class"}), ("a", set(), "", {"href"})], "pointer-events", {"auto"}, "the credit's link lets taps through")
-        want(hero + [HB, ("div", {"stats"}, "stats", {"class", "id"}), ("div", {"stat"}, "", {"class"})], "pointer-events", {"none"}, "a stat takes taps on the satellite map")
-    want(HERO + [HB, ("div", {"stats"}, "stats", {"class", "id"})], "pointer-events", {"none"}, "the gaps between the stats take taps")
-    want(HERO + [HB, ("div", {"stats"}, "stats", {"class", "id"}), ("div", {"stat"}, "", {"class"})], "pointer-events", {"auto"}, "a stat lets taps through")
-    want(HERO + [HB, ("div", {"legend"}, "legend", {"class", "id"})], "pointer-events", {"auto"}, "the legend lets taps through")
-    want(HERO + [("div", {"hero-top"}, "", {"class"})], "pointer-events", {"none"}, "the hero's top takes taps, so no dot under its bar can be tapped")
-    for hero in (HERO, MAP, DEEP):
-        Z = hero + [("div", {"zoomctl"}, "", {"class"})]
+    want(EXPANDED + [HB, ("div", {"legend"}, "legend", {"class", "id"})], "pointer-events", {"auto"}, "the legend lets taps through")
+    for hero in EXPLORERS:
+        Z = hero + [element(".zoomctl")[-1]]
         want(Z, "pointer-events", {"none"}, "the gap between + and - takes taps")
-        for zid in ("zin", "zout"):
-            want(Z + [("button", set(), zid, {"id", "aria-label"})], "pointer-events", {"auto"}, "+ or - lets taps through")
+        for zid in ("zin", "zout", "expandGlobe"):
+            ctrl = (hero if zid == "expandGlobe" else Z) + [visible(element("#" + zid))[-1]]
+            want(ctrl, "pointer-events", {"auto"}, zid + " lets taps through")
+            if "none" in possible(ctrl, "display") or "none" in possible(Z, "display"):
+                bad.append(zid + " hidden while the map is open")
+            # The zoom controls have an extra 4 px of reach along each edge (checked below).
+            for dim in ("width", "height"):
+                want(ctrl, dim, {"44px"} if zid == "expandGlobe" or "expanded" in hero[-1][1] else {"38px"}, zid + " touch target")
     # + and - and BACK TO THE GLOBE reach 4 px past their edges (2 px of border, then 4): a ::after of their own, placed
     # from the button and not cut by it, that nothing else changes (Chrome gave a finger beside one to it while the gap
     # between + and - took taps, 2026-11-18)
-    for hero in (HERO, MAP, DEEP):
-        Z = hero + [("div", {"zoomctl"}, "", {"class"})]
-        btns = [Z + [("button", set(), zid, {"id", "aria-label"})] for zid in ("zin", "zout")] + \
+    for hero in EXPLORERS:
+        Z = hero + [element(".zoomctl")[-1]]
+        btns = [Z + [element("#" + zid)[-1]] for zid in ("zin", "zout")] + \
             [hero + [HB, ("div", {"sat"}, "satBar", {"class", "id"}), ("button", {"sat-btn"}, "satBack", {"type", "class", "id"})]]
         for chain in btns:
             want(chain, "position", {"relative"}, "+, - or BACK TO THE GLOBE: its reach is not placed from it")
-            for i in range(len(chain), 3, -1):  # the button and each box around it inside the hero (which clips, 14 px away)
+            for i in range(len(chain), len(HERO), -1):  # the button and each box between it and the clipped globe pane
                 for prop, ok in (("overflow", "visible"), ("overflow-x", "visible"), ("overflow-y", "visible"), ("clip-path", "none"),
                                  ("content-visibility", "visible"), ("scale", "none"), ("zoom", "normal")):
                     want(chain[:i], prop, {ok}, "+, - or BACK TO THE GLOBE: its reach is cut, moved or shrunk")
@@ -3254,16 +3290,8 @@ try:
                                 got[mm.group(2).lower()].setdefault(k, set()).add(v if surely([x for x in m if x.startswith("@")]) else "(only sometimes) " + v)
             if got != {"after": {"content": {'""'}, "position": {"absolute"}, "inset": {"-6px"}}, "before": {}}:
                 bad.append("+, - or BACK TO THE GLOBE does not reach 4 px past its edge: " + str(sorted((w, sorted((k, sorted(v)) for k, v in g.items())) for w, g in got.items())))
-    # the stats row: up to 700 px wide narrower than its room, so its third stat ends clear of + (read through the
-    # cascade: the rule for 641 px and up, and no rule after it that takes it back)
-    STATS = HERO + [HB, ("div", {"stats"}, "stats", {"class", "id"})]
-    NARROW = "min(560px,calc(100% - 112px))"
-    hits = [i for i, (m, s, d) in enumerate(R) if "max-width" in d and any(reach(q, STATS) for p in parts(s) for q in flat(m, p))]
-    sp = lambda x: re.sub(r"\s+", "", x.lower())  # an @media with no spaces at all
-    rule = [i for i in hits if nv(R[i][2]["max-width"]) == NARROW and [sp(x) for x in R[i][0]] in ([sp(q + c)] for q in (
-            "@media ", "@media screen and ", "@media only screen and ", "@media all and ") for c in ("(min-width: 641px)", "(width >= 641px)"))]
-    if {nv(v) for v in possible(STATS, "max-width")} != {"560px", NARROW} or len(rule) != 1 or hits[-1] != rule[0]:
-        bad.append("styles.css: the stats row is not narrower from 641 px wide up to 700, clear of + (" + ", ".join(sorted(possible(STATS, "max-width"))) + ")")
+    # The totals now occupy their own row below the map. A responsive rule putting them over +/- would regress touch.
+    want(visible(STATS), "position", {"static", "relative"}, "the totals overlap the globe")
 except ValueError as err:
     bad.append(str(err))
 # its words: each part keeps its words and its dot together (no-break spaces), so a wrap breaks only after a dot; with a
@@ -3327,24 +3355,17 @@ for t in ['  $("#stats").hidden = !events.length && !loadFailed;\n',
         bad.append("site/app.js: " + t.strip())
 if "events.every((e) => e.demo)) {" in js:
     bad.append("sample missions still show with no receipt at all")
-pitch = '<h1 class="pitch">WE PAY LOCAL CREWS <br>TO CLEAN UP. EVERY <br>CLEANUP GETS A <br>PUBLIC RECEIPT.</h1>'  # a space before each <br>: the plain text keeps the words apart
-top = html[html.find('<div class="hero-top">'):html.find('<div class="hero-bottom">')]
-if re.sub(r"(?s)<!--.*?-->", "", html).count("<h1") != 1 or top.count(pitch) != 1 or not (0 <= top.find('id="demoPill"') < top.find(pitch)):
-    bad.append("the pitch line is not the page's only h1, after SAMPLE DATA in the hero's top")
-for t in [".pitch {\n  margin: 0; font-family: var(--font-mono); font-size: 11px;", "#demoPill:not([hidden]) ~ .pitch { display: none; }"]:
-    if t not in css:
-        bad.append("styles.css: " + t.splitlines()[0])
-if html.count('<main id="main">') != 1 or html.count('href="#main"') != 1 or 'href="#receipts"' in html or html.count('id="receipts"') != 1:
-    bad.append("SEE THE RECEIPTS does not go to the top of <main>")
+if len(re.findall(r"<h1\b", html)) != 1 or "<h1>We pay <br>local crews <br>to <span>clean up.</span></h1>" not in html:
+    bad.append("the homepage needs one heading explaining the work")
 print("ok" if not bad else "wrong: " + "; ".join(bad))
 PY2
 )
-check "the first screen shows only what is real: no sample receipts listed (the files stay), the stats hidden until a receipt counts (cleanup for one), the tap hint on a strip of paper that no rule takes away or lets take taps (its parts kept together up to each dot with nothing that breaks inside one, closer letters in a narrow window with a mouse, a mission tag fades where it meets it, also one under the pointer once its middle is behind it, placed on the page so a scroll fades none, and a press on its words opens no receipt dot hidden under it nor shows its preview), the line that says what Sapu Earth does as the page's h1 where SAMPLE DATA stood, the pitch and SAMPLE DATA solid boxes that let no tap through, only the boxes take taps (BACK TO THE GLOBE, its note and its credit's link but not the bar or the credit's words, each stat but not the gaps or on the satellite map, + and - but not the box between them, which their reaches cover, nor the hero's top), + and - and BACK TO THE GLOBE with a reach 4 px past their edges that no rule moves, cuts, shrinks or hides (a ::after or ::before for every element, in any case, overflow, clip-path, containment that clips, a transform, scale or zoom on the button, or one on a box around it that is more than a translate, clip on an absolute box, a border other than 2 px solid; the reach as nested CSS, with '' or four insets, read the same), the stats row narrower from 641 px wide up to 700 so its third stat stays clear of + (read through the cascade, tied to .stats in a @media for 641 px and up, also in its range form, no rule after it that sets the row's max-width; values in any case and spacing), each element read by the cascade (rules by the elements they reach, !important, layers, specificity and order, any rule that may apply, nested or not, names and keywords in any case, all, revert and the browser's own hidden rule; no style attribute in the hero, no <style> element, no @import and no stylesheet but site/fonts.css with its fonts and site/styles.css), the unseen wheel hint's words never selected, SEE THE RECEIPTS to the top of <main>" "$NINE" "ok"
+check "homepage: real receipt totals, sample warning, visible pitch, mission tag and tap hint collision handling, transparent gaps and intact touch targets for zoom and satellite controls across the actual stylesheets" "$NINE" "ok"
 # Back on a phone closes an open post or chooser (site/app.js: the block from the press to Escape, openLinked and its call,
 # seeSpot), run in node with a fake history: a tap takes one step, Back, ✕, Escape and the backdrop go back over it, a
 # post opened by the page's own link (also after a reload) takes none and keeps Back for the app the link came from, a
 # chooser and the mission it opens share one step, a post drawn again takes no second one, the page under the step
-# loses its # (#main from SEE THE RECEIPTS) and restores no scroll as the step back lands (the mode the browser sees
+# loses its # (#receipts from SEE THE RECEIPTS) and restores no scroll as the step back lands (the mode the browser sees
 # right after the popstate), so going back leaves the page where it was, then gets auto once the step back is over (so
 # a reload or a Back from another site puts it back), Forward shows the post again and goes past a chooser's step, SEE
 # THE SPOT flies only after the step back, and two quick closes go back only once.
@@ -3383,12 +3404,12 @@ function page(start) {
   const hide = () => { document.visibilityState = "hidden"; (don.visibilitychange || []).forEach((f) => f()); };
   const at = () => [i, entries.length, entries[i].url.replace("https://sapu.earth", ""), JSON.stringify(entries[i].state)].join(" ");
   const api = new Function("overlay", "document", "history", "location", "addEventListener", "setTimeout", "performance",
-    "events", "missions", "missionOf", "scrollY", "scrollTo", "reduceMotion", "flyTo", "r3", "SAT_MPX", "satMin", "satBar", "$",
+    "events", "missions", "missionOf", "expandMap", "flyTo", "r3", "SAT_MPX", "satMin", "satBar", "$",
     "let reopen = null, stage = null, lastFocus = null;\n" + block +
     "\nfunction openPost(e) { showOverlay(\"#ev-\" + encodeURIComponent(e.id)); }\nfunction openMission(m) { showOverlay(\"#m-\" + m.no); }\n" +
     linkedSrc + "  openLinked();\n" + spotSrc + "\nreturn { showOverlay, leavePost, seeSpot };")(
     overlay, document, history, location, (t, f) => (on[t] = on[t] || []).push(f), (f) => tasks.push(f), { now: () => 0 },
-    [{ id: "a" }], [{ no: 2 }, { no: 3 }], () => null, 500, () => log.push("scroll@" + at()), false,
+    [{ id: "a" }], [{ no: 2 }, { no: 3 }], () => null, (on) => log.push("expand(" + on + ")@" + at()),
     () => log.push("fly@" + at()), (x) => x, 12, () => 1, { hidden: true }, () => ({ focus() {} }));
   const flush = () => { while (tasks.length) tasks.shift()(); };
   return { api, overlay, close, flush, fire, log, backdrop: () => ov.forEach((f) => f({ target: overlay })),
@@ -3413,7 +3434,7 @@ run("a reload of a tapped post", () => { const p = page([{ url: "https://sapu.ea
 run("a chooser, then its mission", () => { const p = page(); p.api.showOverlay(null); const o = p.at(); p.api.showOverlay("#m-3"); const m = p.at();
   p.user.back(); p.flush(); return o + " | " + m + " | " + p.at() + " " + p.overlay.hidden; }, '1 2 / {"post":1} | 1 2 /#m-3 {"post":1} | 0 2 / null true');
 run("a post drawn again", () => { const p = page(); p.api.showOverlay("#ev-a"); p.api.showOverlay("#ev-a"); return p.at(); }, '1 2 /#ev-a {"post":1}');
-run("a tap after SEE THE RECEIPTS (#main)", () => { const p = page([{ url: "https://sapu.earth/#main", state: null }]); p.api.showOverlay("#ev-a"); const o = p.at() + " under " + p.under() + " " + p.modes();
+run("a tap after SEE THE RECEIPTS (#receipts)", () => { const p = page([{ url: "https://sapu.earth/#receipts", state: null }]); p.api.showOverlay("#ev-a"); const o = p.at() + " under " + p.under() + " " + p.modes();
   p.close.click(); p.flush(); return o + " | " + p.at() + " landed " + p.restored() + ", then " + p.modes(); }, '1 2 /#ev-a {"post":1} under / manual,auto | 0 2 / null landed manual, then auto,auto');
 run("the browser's Back: no scroll as it lands, auto once it has", () => { const p = page(); p.api.showOverlay("#m-2"); p.user.back(); p.flush();
   return p.at() + " landed " + p.restored() + ", then " + p.modes(); }, "0 2 / null landed manual, then auto,auto");
@@ -3425,14 +3446,14 @@ run("Forward shows the post again", () => { const p = page(); p.api.showOverlay(
 run("Forward goes past a chooser's step", () => { const p = page(); p.api.showOverlay(null); p.close.click(); p.flush(); p.user.forward(); p.flush();
   return p.at() + " " + p.overlay.hidden + " " + p.left(); }, "0 2 / null true false");
 run("SEE THE SPOT after a tap", () => { const p = page(); p.api.showOverlay("#ev-a"); p.api.seeSpot(1, 2); const before = p.log.join(",");
-  p.flush(); return before + " | " + p.overlay.hidden + " " + p.log.join(","); }, " | true scroll@0 2 / null,fly@0 2 / null");
+  p.flush(); return before + " | " + p.overlay.hidden + " " + p.log.join(","); }, " | true expand(true)@0 2 / null,fly@0 2 / null");
 run("SEE THE SPOT after a link", () => { const p = page([{ url: "https://sapu.earth/#ev-a", state: null }]); p.api.seeSpot(1, 2);
-  return p.overlay.hidden + " " + p.log.join(","); }, "true scroll@0 1 / null,fly@0 1 / null");
+  return p.overlay.hidden + " " + p.log.join(","); }, "true expand(true)@0 1 / null,fly@0 1 / null");
 run("two quick closes", () => { const p = page(); p.api.showOverlay("#ev-a"); p.close.click(); p.fire("keydown", { key: "Escape" }); p.api.leavePost(); p.flush();
   return p.at() + " " + p.left(); }, "0 2 / null false");
 console.log(want.length ? "wrong: " + want.join("; ") : "ok " + n);
 JS
-check "Back on a phone closes an open post (site/app.js in node): a tap takes one step and Back, ✕, Escape and the backdrop go back over it; the page's own link takes none (also after a reload), a chooser and its mission share one, a redraw takes none, the page under the step loses its #main and restores no scroll as the step back lands (✕, the browser's Back, after the page was put away), then gets auto once it has, Forward shows the post again and goes past a chooser's step, SEE THE SPOT flies after the step back, two quick closes go back once" "$(node "$T/back.js" "$T/home.js" 2>&1)" "ok 16"
+check "Back on a phone closes an open post (site/app.js in node): a tap takes one step and Back, ✕, Escape and the backdrop go back over it; the page's own link takes none (also after a reload), a chooser and its mission share one, a redraw takes none, the page under the step loses its #receipts and restores no scroll as the step back lands (✕, the browser's Back, after the page was put away), then gets auto once it has, Forward shows the post again and goes past a chooser's step, SEE THE SPOT expands the map then flies after the step back, two quick closes go back once" "$(node "$T/back.js" "$T/home.js" 2>&1)" "ok 16"
 # Photos after Back (site/app.js): WebKit brings a page back from its back-forward cache with the photos that were
 # still loading broken, so a pageshow with persisted asks again for each picture that did not load, and only for those:
 # not a loaded one, not one still on its way, not one without a src or with an empty one (no write to them at all: an
@@ -4260,7 +4281,7 @@ PY2
 )
 check "/apply/ says before the form that there are no fees and no PIN or OTP (the join box's line, EN and ID) and HOW IT WORKS in three steps, in both languages" "$APX" "ok"
 # The stories' closer names no country it has no crew in, the Indonesian paper paragraph says what the English says (the
-# association has said, mengatakan), WANT IN? has no dead TIPPING SOON box and puts Instagram first, a receipt card's
+# association has said, mengatakan), the footer puts Instagram first with no dead TIPPING SOON box, a receipt card's
 # stamp stands clear of BEFORE and AFTER, and no browser darkens the paper.
 NINE2=$(python3 - "$T/home.html" "$T/home.css" <<'PY2'
 import re, sys
@@ -4276,19 +4297,21 @@ for st in ["trash-in-numbers", "trash-with-a-passport"]:
 pp = open("stories/trash-with-a-passport/id/index.html", encoding="utf-8").read()
 if "(APKI) mengatakan ada pabrik yang membuang" not in pp or "mengakui" in pp:
     bad.append("mengatakan")
-soc = html[html.find('<div class="socials">'):html.find("</div>", html.find('<div class="socials">'))]
-if "TIPPING SOON" in html or "btn-soon" in html + css or not (0 <= soc.find(">INSTAGRAM</a>") < soc.find(">TIKTOK</a>")) \
-        or "<p class=\"sub\">// tipping opens soon. for now, follow along.</p>" not in html:
-    bad.append("WANT IN?")
-if ".stamp {\n  position: absolute; top: 102px; left: 50%; z-index: 1;" not in css:
-    bad.append("the stamp")
+soc = html[html.find('<nav aria-label="Follow">'):html.find("</nav>", html.find('<nav aria-label="Follow">'))]
+if "TIPPING SOON" in html or "btn-soon" in html + css or not (0 <= soc.find('href="https://www.instagram.com/sapu.earth" rel="noopener">Instagram ↗</a>') < soc.find('href="https://www.tiktok.com/@sapu.earth" rel="noopener">TikTok ↗</a>')):
+    bad.append("footer: follow")
+if not re.search(r"\.home \.receipt-head \.stamp\s*\{[^}]*position:\s*static;", css):
+    bad.append("the stamp belongs in the receipt header clear of the photos")
+if not re.search(r"\.home \.receipts \.cards\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)", css) \
+        or not re.search(r"@media \(max-width: 739px\) \{\s*\.home \.receipts \.cards \{ grid-template-columns: minmax\(0, 1fr\);", css):
+    bad.append("expected two receipt columns on desktop and one on mobile")
 root = css[css.find(":root {"):css.find("}", css.find(":root {"))]
 if "  color-scheme: only light;" not in root:
     bad.append("color-scheme")
 print("ok" if not bad else "wrong: " + "; ".join(bad))
 PY2
 )
-check "the stories' closer says starting in Indonesia (no Philippines), the Indonesian paper paragraph says mengatakan, WANT IN? has Instagram first and no TIPPING SOON box, the receipt stamp clear of BEFORE and AFTER, and paper never darkened" "$NINE2" "ok"
+check "the stories' closer says starting in Indonesia (no Philippines), the Indonesian paper paragraph says mengatakan, the footer has Instagram first and no TIPPING SOON box, the receipt stamp clear of BEFORE and AFTER, and paper never darkened" "$NINE2" "ok"
 UPX=$(curl -s $B/upload/); UJX=$(curl -s $B/upload/upload.js)
 PUBX=$(echo "$UPX" | sed -n '/<section class="panel" id="pubPage" hidden>/,/<\/section>/p')
 [ "$(echo "$PUBX" | grep -oE 'id="(pubLink|crewsHint|sharePub|crewsLink)"' | tr '\n' ' ')" = 'id="pubLink" id="crewsHint" id="sharePub" id="crewsLink" ' ] \
@@ -5124,7 +5147,7 @@ echo "$SJ" | grep -q 'const REACH = 36' && echo "$SJ" | grep -qF 'if (near.lengt
   && ok "a finger tap within 36 px of a receipt dot opens it, or a list when dots sit too close together" || bad "receipt dot reach" ""
 echo "$SJ" | grep -qF 'el.classList.toggle("by-touch", ev.pointerType !== "mouse")' && echo "$SC" | grep -qF '.by-touch .scene-tooltip { display: none !important; }' \
   && ok "a finger tap shows no dot preview (the mouse hover still does)" || bad "touch tooltip" ""
-echo "$SJ" | grep -qF 'const home = busiest();' && echo "$SJ" | grep -qF 'globe.pointOfView({ ...home, altitude: innerWidth < 600 ? 2.6 : 2.1 }, 0);' \
+echo "$SJ" | grep -qF 'const home = busiest();' && echo "$SJ" | grep -qF 'globe.pointOfView({ ...home, altitude: 1.53 }, 0);' \
   && echo "$SJ" | grep -qF 'const SWAY = innerWidth < 600 ? 12 : 20, SWAY_S = 40;' && echo "$SJ" | grep -qF 'el.addEventListener("pointerdown", stopSway, { once: true });' \
   && echo "$SJ" | grep -qF 'if (!swaying || !onScreen) return;' && echo "$SJ" | grep -qF 'globe.resumeAnimation(); tidySoon(); swayOn();' \
   && ok "the globe starts at the busiest group of markers and sways around it until touched, with no frames while scrolled away" || bad "site/app.js start view and sway" ""
@@ -5358,13 +5381,17 @@ echo "$SJ" | grep -qF 'const tileShown = (t, now) => t.st === 3 || (t.st === 2 &
   && echo "$SJ" | grep -qF 'if (t.onAt - asked < 60) { t.box.classList.add("now"); t.onAt -= FADE_MS; }' && echo "$SC" | grep -qF '.sat-tile.now { transition: none; }' \
   && ok "while the zoom level changes, a level's tiles stay until the next level's are there and faded in (pictures the browser has show at once), so nothing shows through" || bad "satellite tile swaps" ""
 echo "$SJ" | grep -qF 'if (a < MAP_FROM) setUi(true); else if (a > UI_BACK_AT) setUi(false);' && echo "$SJ" | grep -qF 'const UI_BACK_AT = 1.2;' \
-  && echo "$SJ" | grep -qF 'const on = m > 0 && uiGone;' && echo "$SC" | grep -qF '.hero.map-gone :is(.tap-hint, .legend, .stats, .scroll-cue) { display: none; }' \
-  && echo "$SC" | grep -qF '.hero.map-on :is(.crew-link, .tag-demo, .pitch, .tap-hint, .legend, .stats, .scroll-cue) { opacity: 0; pointer-events: none; }' \
+  && echo "$SJ" | grep -qF 'const on = m > 0 && uiGone;' \
   && echo "$SJ" | grep -qF 'canvas.style.touchAction = off ? "none" : "pan-y";' && echo "$SC" | grep -qF '.hero.map-on { touch-action: none; }' \
   && echo "$SC" | grep -qF 'html:has(.hero), html:has(.hero) body { overscroll-behavior-y: contain; }' && ! echo "$SJ" | grep -qF 'const ta = mk >= 1' \
-  && echo "$SC" | grep -qF '.hero.map-gone .cues { display: none; }' \
-  && echo "$SC" | grep -qF '.hero.map-gone :is(.crew-link, .tag-demo, .pitch) { visibility: hidden; }' \
-  && ok "zoomed in to the satellite map, the crew link, SAMPLE DATA, the line that says what Sapu Earth does, the hint, legend, stats, SEE THE RECEIPTS and SEE THE CREWS (both .scroll-cue, their row leaves the layout too) step aside, and while they are away one finger moves the globe and the map every way (no page scroll, no pull to refresh from the first screen); they come back only zoomed far out (altitude 1.2); a pull down never reloads the homepage" || bad "page boxes on the satellite map" ""
+  && echo "$SJ" | grep -qF 'hero.classList.add("map-on")' && echo "$SJ" | grep -qF 'hero.classList.add("map-gone")' \
+  && ok "the satellite map takes vertical swipes while zoomed in; its controls return after zooming back out" || bad "satellite touch mode" ""
+echo "$SJ" | grep -qF 'hero.classList.toggle("expanded", on);' && echo "$SJ" | grep -qF 'document.body.classList.toggle("exploring", on);' \
+  && echo "$SJ" | grep -qF 'expand.setAttribute("aria-expanded", String(on));' \
+  && echo "$SJ" | grep -qF 'expand.addEventListener("click", () => expandMap(!hero.classList.contains("expanded")));' \
+  && echo "$SJ" | grep -qF 'if (ev.key === "Escape" && overlay.hidden) expandMap(false);' \
+  && echo "$SJ" | grep -qF 'new ResizeObserver(size).observe(el);' && echo "$SJ" | grep -qF 'globe.width(el.clientWidth).height(el.clientHeight);' \
+  && ok "expand and close the same globe, resize the renderer and allow Escape to close an open post first" || bad "expanded globe" ""
 # Fingers on the globe (site/app.js, one finger on the globe): fingers are the site's, a mouse is globe.gl's. One
 # finger holds the spot it touched (the math is checked above); a swipe up or down scrolls the page without tilting
 # the planet first, and the planet goes back when the browser takes the swipe; a flick carries on by the clock and
@@ -5592,17 +5619,17 @@ STY_HP=$(curl -s $B/)
 STY_HR=$(echo "$STY_HP" | sed -n '/<section class="reports" id="reports">/,/<\/section>/p')
 sty_ln() { echo "$STY_HP" | grep -nF "$1" | head -1 | cut -d: -f1; }
 echo "$STY_HR" | grep -qF '<h2><mark>SAPU REPORTS</mark></h2>' \
-  && echo "$STY_HR" | grep -qF '<a class="all-link" href="/stories/">ALL STORIES →</a>' \
+  && echo "$STY_HR" | grep -qF '<a class="textlink" href="/stories/">All stories ↗</a>' \
   && echo "$STY_HR" | grep -qF '<a class="report-pic" href="/stories/trash-with-a-passport/"><img src="/stories/trash-with-a-passport/img/card-en.jpg" width="1200" height="630" loading="lazy" alt="262,900 tonnes of plastic waste imported in 2024.' \
-  && echo "$STY_HR" | grep -qF "<h3>TRASH WITH A PASSPORT</h3>" \
-  && echo "$STY_HR" | grep -qF '<a class="btn" href="/stories/trash-with-a-passport/">READ THE STORY →</a>' \
-  && echo "$STY_HR" | grep -qF '<a href="/stories/trash-with-a-passport/id/" hreflang="id" lang="id">BACA DALAM BAHASA INDONESIA →</a>' \
+  && echo "$STY_HR" | grep -qF "<h3>Trash with a passport</h3>" \
+  && echo "$STY_HR" | grep -qF '<a class="textlink" href="/stories/trash-with-a-passport/">Read the story ↗</a>' \
+  && echo "$STY_HR" | grep -qF '<a class="textlink" href="/stories/trash-with-a-passport/id/" hreflang="id" lang="id">Bahasa Indonesia ↗</a>' \
   && ! echo "$STY_HR" | grep -qiE '<script|mission|/m/' \
   && [ "$(sty_ln '<section class="receipts" id="receipts">')" -lt "$(sty_ln '<section class="reports" id="reports">')" ] \
-  && [ "$(sty_ln '<section class="reports" id="reports">')" -lt "$(sty_ln '<section class="cta">')" ] \
+  && [ "$(sty_ln '<section class="reports" id="reports">')" -lt "$(sty_ln '<section class="crew-band"')" ] \
   && [ "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' $B/stories/trash-with-a-passport/img/card-en.jpg)" = "200 image/jpeg" ] \
   && curl -s $B/site/styles.css | grep -qF '.receipts h2, .nextup h2, .reports h2, .cta h2 {' \
-  && ok "the homepage shows SAPU REPORTS between THE RECEIPTS and WANT IN?, with no script and no mission: the newest story's share picture (its size, lazy), its title, READ THE STORY, the Indonesian page and ALL STORIES" \
+  && ok "the homepage shows SAPU REPORTS between the receipts and crew application, with no script and no mission: the newest story's share picture (its size, lazy), its title, READ THE STORY, the Indonesian page and ALL STORIES" \
   || bad "homepage SAPU REPORTS" "$(echo "$STY_HR" | head -3)"
 curl -s $B/ | grep -q 'href="/apply/"' && ok "homepage links to /apply/" || bad "homepage apply link" ""
 UP=$(curl -s $B/upload/)
@@ -5734,17 +5761,19 @@ echo "$AJ" | grep -qF 'const misPoint = ownPoint ? null : pointOf(mis);' && echo
   && echo "$AJ" | grep -qF 'if (!ownPoint && ((val("lat") === null && val("lng") === null) || ptHeld())) {' \
   && ok "PENDING fills Lat and Lng with the mission's point when a cleanup came without one (also after Link to mission)" || bad "admin.js mission point prefill" ""
 HP=$(curl -s $B/)
-# The three steps under the receipts (CREW SUITS UP, FILMED, NOT FAKED, LOGGED ON THE GLOBE) went on 2026-11-16 (Marcus):
-# the ticker, the crew box and the globe said the same, and their one promise of their own is in THE RECEIPTS' line.
-echo "$HP" | grep -qF '<p class="sub">// every cleanup. filmed before and after, location logged, who got paid.</p>' \
+# Keep the receipt and pay promises grounded in reported results, without claims about timing or crew size.
+echo "$HP" | grep -qF '<p class="sub">See what changed and what the crew earned.</p>' \
+  && echo "$HP" | grep -qF 'Every cleanup gets a public receipt with photos, video and a breakdown of crew pay.' \
   && ! echo "$HP" | grep -qE 'class="how|CREW SUITS UP|LOGGED ON THE GLOBE' \
   && ! echo "$HP" | grep -qE '[0-9]+ locals' && ! echo "$HP" | grep -qi 'same day' && ! echo "$SJ" | grep -qi 'same day' \
   && ! echo "$HP" | grep -qF 'GPS on' && ! echo "$HP" | grep -qi 'forever' \
   && ! curl -s $B/site/styles.css | grep -qE '^\.how' \
-  && ok "the homepage promises only what the site does: THE RECEIPTS says filmed before and after with the location logged (photos carry no GPS); no fixed crew size (each mission sets its own), no same-day pay, nothing forever (receipts can be unpublished); the three steps are gone, styles too" || bad "homepage promises" ""
+  && ok "the homepage promises only what the site does: photos, video and crew pay on public receipts; no fixed crew size (each mission sets its own), no same-day pay, nothing forever (receipts can be unpublished); the three steps are gone, styles too" || bad "homepage promises" ""
 # The way in for crews: the apply link on the first screen, and how a returning crew gets back in (there is no login)
 APH=$(curl -s $B/apply/); APJ=$(curl -s $B/apply/apply.js)
-echo "$HP" | grep -qF '<a class="crew-link" href="/apply/">CLEANUP CREW?<br>APPLY →</a>' && echo "$HP" | grep -qF '// already a crew with us? open the private link' \
+echo "$HP" | grep -qF '<a class="action apply" href="/apply/">Apply as a crew ' \
+  && echo "$HFOOT" | grep -qF '<summary>Already a crew with us?</summary>' \
+  && echo "$HFOOT" | grep -qF 'Use the private link we sent you on WhatsApp or by email. Lost it? Email <a href="mailto:hello@sapu.earth">hello@sapu.earth</a> for a new one.' \
   && echo "$APH" | grep -qF 'data-i18n="already"' && [ "$(echo "$APJ" | grep -cF '      already: ')" = 2 ] \
   && [ "$(echo "$UJ" | grep -E '      (no_link|bad_link): ' | grep -cF 'hello@sapu.earth')" = 4 ] \
   && ok "crews find APPLY on the first screen, and a returning crew is told to use its private link or ask hello@sapu.earth for a new one (EN and ID)" || bad "crew way in" ""
@@ -6295,7 +6324,7 @@ echo "$SJ" | grep -qF 'e.media?.video_stages' && echo "$SJ" | grep -qF '"BEFORE 
   && echo "$SJ" | grep -qF '"NOW · VIDEO"' && echo "$SJ" | grep -qF 'const nowVideoOf = (m) => safeSrc(m?.now_video);' \
   && echo "$SJ" | grep -qF '${nowVideoOf(m) ? '"'"'<div class="vid-tag">▶ VIDEO</div>'"'"' : ""}' \
   && echo "$SJ" | grep -qF '<div class="pm pm-video"${hid ? " hidden" : ""}><span class="tag">${escapeHTML(tag)}</span><video controls' \
-  && echo "$SC" | grep -qF '.post-media .pm-video .tag { position: static; display: inline-block; margin: 8px 10px 6px; }' && echo "$SC" | grep -qF '.mcard .vid-tag { top: 70px; }' \
+  && echo "$SC" | grep -qF '.post-media .pm-video .tag { position: static; display: inline-block; margin: 8px 10px 6px; }' && echo "$WCS" | grep -qF '.home .mission-kicker .vid-tag { position: static;' \
   && echo "$SC" | grep -qxF '.post-media .pm-video video { width: 100%; height: 520px; display: block; background: #000; }' && ! echo "$SC" | grep -qF 'max-height: 520px' \
   && echo "$SJ" | grep -qxF '    const videos = foldVideos(videosIn(e)).map((v) => (v.more ? `<div class="pm pm-more"><button type="button" class="post-link pm-show">${escapeHTML(v.more)}</button></div>` : videoBox(v.src, v.tag, true, v.hid))).join("");' \
   && ! echo "$SJ" | grep -qF 'v.tag === "' && [ "$(echo "$SJ" | grep -cF 'videosIn(e)')" = 2 ] \
@@ -6838,7 +6867,7 @@ grep -qF 'orphanHours: 48,' functions/_lib/util.js && grep -qF 'privateDays: 90,
   && echo "$I18U" | grep -qF '90 days after we decide on a cleanup, or after a mission is done' && echo "$I18U" | grep -qF '90 hari setelah kami memutuskan sebuah aksi bersih' \
   && grep -qF '["private details", trimPrivate, never],' functions/api/housekeeping.js \
   && ok "the upload notice's 48 hours, 28 days and 90 days are the code's, and the housekeeping runs the 90-day trim" || bad "notice numbers vs code" ""
-curl -s $B/ | grep -qF '<a href="/impressum/">IMPRESSUM</a> · <a href="/impressum/#privacy">PRIVACY</a>' \
+echo "$HFOOT" | grep -qF '<a href="/impressum/">Impressum</a>' && echo "$HFOOT" | grep -qF '<a href="/impressum/#privacy">Privacy</a>' \
   && ok "the homepage footer links the visitor notice as PRIVACY" || bad "homepage privacy link" ""
 # Post links (docs/upload-flow.md, Post links and thanks), run in node: the post link block is the same in upload.js and
 # functions/_lib/social.js (leading spaces aside), and both copies read 43 pasted links as they should: the stored form,
@@ -7244,7 +7273,7 @@ if (/role=|mStamp|post-media/.test(pw)) bad.push("mission, wide");
 console.log(bad.length ? "wrong: " + bad.join("; ") : "ok 5");
 ' "$T/pl-app.js" 2>&1)
 check "below WIDE a receipt and a mission post are the one column as before (the dialog on the paper, the stamp, the photos, COPY LINK, SHARE and ALL MISSIONS as at 65bd0bf), and the wide post's paper has none of them (node)" "$WPH" "ok 5"
-# The money rows of NEXT UP's cards, the mission post and a receipt (site/app.js, the local money rows), run in node with
+# The money rows of a mission post, a receipt card and its post (site/app.js, the local money rows), run in node with
 # app.js's own helpers: the price first, then CREW PAY as people × the pay for each person (with its head count when it
 # does not split evenly, IN ALL without a crew size, NONE for 0) and OTHER COSTS; a receipt's own costs as SPENT, CREW PAY
 # and OTHER COSTS, never a pay for each person (APPROVE can change the crew size, not the money); and the rows of before
@@ -7255,7 +7284,8 @@ const line = (re) => { const m = s.match(re); if (!m) throw new Error("missing "
 const part = (start, end) => { const a = s.indexOf(start), b = s.indexOf(end); if (a < 0 || b < a) throw new Error("missing " + start); return s.slice(a, b); };
 const helpers = [/^  const ESC = .*$/m, /^  const escapeHTML = .*$/m, /^  const num = .*$/m, /^  const eur = .*$/m, /^  const isNo = .*$/m, /^  const missionOf = .*$/m].map(line).join("\n");
 const X = new Function(helpers + "\n" + part("  // ---------- mission money: the same block", "  // ---------- end of the mission money block ----------") +
-  part("  // ---------- local money rows (pure; tests/e2e.sh runs this block in node) ----------", "  // ---------- end of the local money rows ----------") + "\nreturn { mMoney, localRows };")();
+  part("  // ---------- local money rows (pure; tests/e2e.sh runs this block in node) ----------", "  // ---------- end of the local money rows ----------") +
+  part("  const cardPay = ", "  const cards = $(\"#cards\");") + "\nreturn { mMoney, localRows, cardPay };")();
 const top = (dt, dd) => `<div class="r-total"><dt>${dt}</dt><dd>${dd}</dd></div>`;
 const sub = (dt, dd, local = "") => `<div class="r-sub${local}"><dt>${dt}</dt><dd>${dd}</dd></div>`;
 const m2 = { status: "funded", funded_eur: 150, currency: "IDR", price_local: 3000000, crew_local: 1500000, crew_size: 15 };
@@ -7276,12 +7306,19 @@ const want = [
   ["receipt, own crew pay only", X.localRows(own(null, 900000)), sub("CREW PAY", "IDR 900,000", " r-local")],
   ["receipt, own total below its crew pay", X.localRows(own(500000, 900000)), sub("CREW PAY", "IDR 900,000", " r-local")],
   ["plain receipt", X.localRows({ id: "r1" }), ""],
+  ["card, proposal only", X.cardPay({ mission: mis, fromApi: true }),
+    "<div><dt>CREW BUDGET</dt><dd>15 × IDR 100,000</dd></div>" + top("PAID", "PAYMENT PENDING")],
+  ["card, reported crew pay", X.cardPay({ ...own(1500000, 900000), money: { paid_eur: 82.5 } }),
+    "<div><dt>CREW PAY</dt><dd>IDR 900,000</dd></div>" + top("PAID", "€82.50")],
+  ["card, crew share in euros", X.cardPay({ mission: mis, money: { paid_eur: 82.5, crew_eur: 75 } }),
+    "<div><dt>CREW PAY</dt><dd>€75</dd></div>" + top("PAID", "€82.50")],
+  ["card, no mission", X.cardPay({ cost_eur: 30 }), top("PAID", "€30")],
 ];
 const bad = want.filter(([, got, w]) => got !== w).map(([name, got]) => name + ": " + got);
 console.log(bad.length ? "wrong: " + bad.join("; ") : "ok " + want.length);
 ' "$T/pl-app.js" 2>&1)
-check "the money rows (site/app.js mMoney and localRows, node): ASKING or FUNDED and ASKED first, CREW PAY as 15 × IDR 100,000 (IDR 100,000 FOR 15 PPL when it does not split evenly, IN ALL without a crew size, NONE for 0), OTHER COSTS, a receipt's own costs as SPENT, CREW PAY and OTHER COSTS, and no rows for a currency the page cannot show" \
-  "$LMR $(grep -cE 'CREW ASKED|OF WHICH TO CREW|CREW, LOCAL MONEY' "$T/pl-app.js")" "ok 12 0"
+check "the money rows (site/app.js cardPay, mMoney and localRows, node): the card distinguishes proposed budgets, actual pay and pending payment, ASKING or FUNDED and ASKED first, CREW PAY as 15 × IDR 100,000 (IDR 100,000 FOR 15 PPL when it does not split evenly, IN ALL without a crew size, NONE for 0), OTHER COSTS, a receipt's own costs as SPENT, CREW PAY and OTHER COSTS, and no rows for a currency the page cannot show" \
+  "$LMR $(grep -cE 'CREW ASKED|OF WHICH TO CREW|CREW, LOCAL MONEY' "$T/pl-app.js")" "ok 16 0"
 # A receipt's euros (site/app.js eur, run in node with app.js's own helpers): cents always with two digits, as /crews and
 # /missions write them (eurText), so a receipt paid EUR 82.50 says PAID €82.50, not €82.5; whole euros stay without (€75).
 EUR=$(node -e '
@@ -7991,7 +8028,7 @@ for p in / /upload/ /apply/ /impressum/ /no-such-page /crews /missions; do
   curl -s "$B$p" | grep -oE '<(script|link|img|iframe|video|audio|source|embed|object)[^>]*(src|href|data)="(https?:)?//[^"]*"' \
     | grep -vqE '="https://sapu\.earth/' && EXT="$EXT $p"
 done
-curl -s $B/site/styles.css $B/site/forms.css $B/site/fonts.css | grep -qE "url\\([\"']?(https?:)?//" && EXT="$EXT css"
+curl -s $B/site/styles.css $B/site/home.css $B/site/home-cards.css $B/site/home-end.css $B/site/forms.css $B/site/fonts.css | grep -qE "url\\([\"']?(https?:)?//" && EXT="$EXT css"
 curl -s $B/site/app.js $B/upload/upload.js $B/upload/videoclean.js $B/apply/apply.js | grep -qE "(fetch|open)\\([\"'\`](https?:)?//" && EXT="$EXT js"
 [ -z "$EXT" ] && ok "the public pages load nothing from another host by themselves (satellite tiles only when zoomed in far, checked above)" || bad "loads from another host" "$EXT"
 IPR=$(grep -rliE 'cf-connecting-ip|x-forwarded-for|x-real-ip|request\.cf[^a-z]' functions | sort | tr '\n' ' ')
@@ -8235,7 +8272,7 @@ console.log(bad.length ? "wrong: " + bad.join("; ") : "ok 9");
 check "the homepage's spots (site/app.js, node): whole lists only, each photo's spot, SPOT rows, the first before and after of each spot, one satellite button per spot with a point" "$SPJS" "ok 9"
 SJS=$(cat "$T/sp-app.js")
 echo "$SJS" | grep -qF '${spotRows(spotsM(m), mcc(m)) || `<div><dt>LOC</dt>' && echo "$SJS" | grep -qF '${spotRows(spotsE(e), cc(e)) || `<div><dt>LOC</dt>' \
-  && [ "$(echo "$SJS" | grep -cF '${spotRows(spotsE(e), cc(e)) ||')" = 2 ] && echo "$SJS" | grep -qF '${satRow(m.lat, m.lng, spotsM(m))}' \
+  && echo "$SJS" | grep -qF '${spotRows(spots, cc(e))}' && echo "$SJS" | grep -qF 'spots = spotsE(e)' && echo "$SJS" | grep -qF '${satRow(m.lat, m.lng, spotsM(m))}' \
   && [ "$(echo "$SJS" | grep -cF '    satButtons();')" = 2 ] && ! echo "$SJS" | grep -qF 'querySelector(".post-map")' \
   && echo "$SJS" | grep -qF 'const geo = events.flatMap((e) => (spotsE(e).length ? spotsE(e).map((s) => ({ of: e, location: s })) : [{ of: e, location: e.location }]))' \
   && echo "$SJS" | grep -qF '? spotsM(m).map((s) => ({ ...m, place_name: s.name, date: s.date, lat: s.lat, lng: s.lng, spot: s.no, base: m })) : [m]))' \
